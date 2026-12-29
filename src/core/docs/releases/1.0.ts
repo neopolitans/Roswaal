@@ -8,6 +8,18 @@
 import type { Release } from "../releases.js";
 
 export const RELEASES_1_0: Release[] = [
+	// A patch: saves that waited, or came from a graph left open, went into the
+	// project opened next.
+	{
+		version: "1.0.4",
+		date: "2026-12-29",
+		headline: "A change no longer goes into the project opened after it.",
+		fixed: [
+			"**With two tabs open on an installed Roswaal, a change made in one just before the other opens another project is not written into that project.** It went over a graph or node map of the same name there. The notice now says when a change came too late to be saved.",
+			"**Opening another project closes the graphs of the one before it, and saves them first.** After New project, or a .zip, a place or a folder, they stayed open and were saved into the project just opened, over a graph of the same name.",
+		],
+		affects: ["editor"],
+	},
 	// A patch: reports move to Roswaal's own issues, and the repository's
 	// community files, brought back from 1.1.0's canary (canary.70).
 	{
