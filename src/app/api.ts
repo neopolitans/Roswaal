@@ -407,6 +407,14 @@ const post = <T>(url: string, body: unknown) =>
 
 const request = apiRequest;
 
+/**
+ * Sends a write with the project it was made in, which is not always the one
+ * open by then: a save waits a moment, and another tab may open another
+ * project meanwhile. The daemon refuses it when that is so.
+ */
+const madeIn = (root: string | null): RequestInit =>
+	root ? { headers: { "X-Roswaal-Project": root } } : {};
+
 export const api = {
 	/** Called whenever a project is opened, so writes can be guarded. */
 	setProjectRoot: (root: string | null) => {
@@ -611,9 +619,10 @@ export const api = {
 
 	readScript: (path: string) =>
 		request<{ script: NodeScript }>(`/api/script?path=${encodeURIComponent(path)}`),
-	writeScript: (path: string, script: NodeScript) =>
+	writeScript: (path: string, script: NodeScript, root = projectRoot) =>
 		request<{ ok: true }>("/api/script", {
 			method: "PUT",
+			...madeIn(root),
 			body: JSON.stringify({ path, script }),
 		}),
 	/**
@@ -652,8 +661,12 @@ export const api = {
 		post<{ ok: true; flattened?: Flattened }>("/api/script/delete", { path }),
 
 	readMap: (path: string) => request<{ map: NodeMap }>(`/api/map?path=${encodeURIComponent(path)}`),
-	writeMap: (path: string, map: NodeMap) =>
-		request<{ ok: true }>("/api/map", { method: "PUT", body: JSON.stringify({ path, map }) }),
+	writeMap: (path: string, map: NodeMap, root = projectRoot) =>
+		request<{ ok: true }>("/api/map", {
+			method: "PUT",
+			...madeIn(root),
+			body: JSON.stringify({ path, map }),
+		}),
 	/** Makes a map the served one, writing default.project.json; answers the maps changed. */
 	serveMap: (path: string) => post<{ changed: string[] }>("/api/map/serve", { path }),
 	createMap: (dir: string, name: string) =>

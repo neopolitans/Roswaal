@@ -152,7 +152,7 @@ import { sideKey, store, tabKey, useDocuments, useEditor, useOutline } from "./s
 import { showToast, Toasts } from "./Toast.jsx";
 import { DocumentAction, DocumentBar, graphMenuEntries, ProjectBar } from "./Toolbar.jsx";
 import { liveSelection, TouchBar } from "./TouchBar.jsx";
-import { useAutosave } from "./useAutosave.js";
+import { tooLate, useAutosave } from "./useAutosave.js";
 import { useDialogs } from "./useDialogs.js";
 import { useGraphCommands } from "./useGraphCommands.js";
 import { useLayoutPrefs } from "./useLayoutPrefs.js";
@@ -1427,21 +1427,28 @@ export function App() {
 			}
 		}
 
+		// Following it opens it here too, which the daemon tells everybody as well.
+		let followed: string | null = null;
 		stream.addEventListener("project", (event) => {
 			const { root } = JSON.parse((event as MessageEvent).data) as { root: string | null };
 			// The tab that asked for the switch has already followed it.
-			if (!root || root === open) return;
+			if (!root || root === open || root === followed) return;
+			followed = root;
+			const late = [...store.unsaved(), ...store.unsavedMaps()].map(({ path }) => path);
+			// What still waits to be written is the other project's: see `api.ts`'s `madeIn`.
+			saves.drop("");
 			store.closeAll();
 			notify(
 				"Following the daemon to another project",
 				`The daemon is now serving ${root}. Anything open here belonged to ${open}, ` +
-					"so it has been closed rather than saved into the new one.",
+					"so it has been closed rather than saved into the new one." +
+					(late.length > 0 ? ` ${tooLate(late)}` : ""),
 			);
 			void loadProject(root);
 		});
 
 		return () => stream.close();
-	}, [project?.root, notify, loadProject, warnUnformatted, noteOutcomes]);
+	}, [project?.root, notify, loadProject, saves, warnUnformatted, noteOutcomes]);
 
 	const refreshTree = useCallback(async () => {
 		const { tree, place } = await api.tree();

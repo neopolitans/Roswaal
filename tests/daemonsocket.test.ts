@@ -13,7 +13,7 @@
  * Origin, no Sec-Fetch-Site at all.
  */
 
-import { cp, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -430,5 +430,36 @@ describe("a request without the daemon's key", () => {
 		const page = await ask("GET", "/", NONE);
 		expect(page.status).toBe(200);
 		expect(page.body).not.toContain(KEY);
+	});
+});
+
+/** Two projects have a graph of the same name: what was changed in one never lands in the other. */
+describe("a graph changed in a project that is not open any more", () => {
+	it("is refused, and the other project's graph stays as it was", async () => {
+		const other = path.join(base, "other");
+		await cp(DEMO, other, { recursive: true });
+		const graph = ".roswaal/scripts/ServerScriptService/Source/Main.nodescript";
+		const file = path.join(other, graph);
+		const before = await readFile(file, "utf8");
+		const send = (method: string, url: string, body: object, project?: string) =>
+			ask(
+				method,
+				url,
+				{
+					"content-type": "application/json",
+					...(project ? { "x-roswaal-project": project } : {}),
+				},
+				JSON.stringify(body),
+			);
+		try {
+			expect((await send("POST", "/api/project/open", { root: other })).status).toBe(200);
+			const script = { ...JSON.parse(before), name: "Changed" };
+			const late = await send("PUT", "/api/script", { path: graph, script }, root);
+			expect(late.status).toBe(409);
+			expect(JSON.parse(late.body).code).toBe("project-changed");
+			expect(await readFile(file, "utf8")).toBe(before);
+		} finally {
+			await send("POST", "/api/project/open", { root });
+		}
 	});
 });

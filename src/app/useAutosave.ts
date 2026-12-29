@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef } from "react";
 
 import { serialiseScript } from "../core/compiler/index.js";
 import type { NodeScript } from "../core/schema.js";
-import { api, type MapOutcome, type ProjectInfo } from "./api.js";
+import { api, type MapOutcome, ProjectChangedError, type ProjectInfo } from "./api.js";
 import type { SaveQueue } from "./saveQueue.js";
 import { store } from "./store.js";
 import type { Dialogs } from "./useDialogs.js";
@@ -57,6 +57,12 @@ export function diskVerdict(
 	if (written.includes(disk) || disk === open.text) return "ours";
 	if (open.busy) return "later";
 	return open.dirty ? "ask" : "reload";
+}
+
+/** What is said of graphs and node maps whose last change could not be saved in time. */
+export function tooLate(paths: readonly string[]): string {
+	const names = paths.map((path) => (path.split("/").pop() ?? path).replace(/\.\w+$/, ""));
+	return `The last change to ${names.join(", ")} came too late to be saved: another project had been opened.`;
 }
 
 export function useAutosave(context: AutosaveContext): Autosave {
@@ -115,10 +121,25 @@ export function useAutosave(context: AutosaveContext): Autosave {
 	const lastWritten = useRef(new Map<string, string[]>());
 	const graphSaved = useRef(context.onGraphSaved);
 	graphSaved.current = context.onGraphSaved;
-	const writeGraph = useCallback(async (path: string, script: NodeScript) => {
+	/**
+	 * Runs a write put off until now. Refused because its project is not open
+	 * any more, it came too late, which is said; nothing else is wrong.
+	 */
+	const inTime = useCallback(
+		async (path: string, root: string | null, write: () => Promise<void>) => {
+			try {
+				await write();
+			} catch (err) {
+				if (!(err instanceof ProjectChangedError) || root === api.projectRoot()) throw err;
+				notify("A change was not saved", tooLate([path]));
+			}
+		},
+		[notify],
+	);
+	const writeGraph = useCallback(async (path: string, script: NodeScript, root?: string | null) => {
 		const recent = lastWritten.current.get(path) ?? [];
 		lastWritten.current.set(path, [...recent, serialiseScript(script)].slice(-16));
-		await api.writeScript(path, script);
+		await api.writeScript(path, script, root);
 		store.markSaved(path, script);
 		// Before the compile that may follow, which then counts as the newer.
 		graphSaved.current?.(path);
@@ -127,13 +148,14 @@ export function useAutosave(context: AutosaveContext): Autosave {
 	useEffect(() => {
 		const queued = new Map<string, NodeScript>();
 		return store.subscribe(() => {
+			const root = api.projectRoot();
 			for (const { path, script } of store.unsaved()) {
 				if (queued.get(path) === script) continue;
 				queued.set(path, script);
-				saves.put(path, () => writeGraph(path, script));
+				saves.put(path, () => inTime(path, root, () => writeGraph(path, script, root)));
 			}
 		});
-	}, [saves, writeGraph]);
+	}, [saves, writeGraph, inTime]);
 
 	/**
 	 * Leaving the page: write what is waiting, and say so if there is any.
@@ -238,17 +260,20 @@ export function useAutosave(context: AutosaveContext): Autosave {
 	useEffect(() => {
 		const queued = new Map<string, unknown>();
 		return store.subscribe(() => {
+			const root = api.projectRoot();
 			for (const { path, map } of store.unsavedMaps()) {
 				if (queued.get(path) === map) continue;
 				queued.set(path, map);
-				saves.put(path, async () => {
-					await api.writeMap(path, map);
-					store.markMapSaved(path, map);
-					compileMapAfterSave.current(path);
-				});
+				saves.put(path, () =>
+					inTime(path, root, async () => {
+						await api.writeMap(path, map, root);
+						store.markMapSaved(path, map);
+						compileMapAfterSave.current(path);
+					}),
+				);
 			}
 		});
-	}, [saves]);
+	}, [saves, inTime]);
 
 	return { writeGraph, followDiskRef };
 }

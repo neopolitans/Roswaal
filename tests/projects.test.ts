@@ -13,10 +13,14 @@
  * worst way to lose it.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { api } from "../src/app/api.js";
 import { projectName, projectTail } from "../src/app/recents.js";
 import { store } from "../src/app/store.js";
+import { tooLate } from "../src/app/useAutosave.js";
 import { Builder } from "./helpers.js";
 
 describe("naming a project in the menu", () => {
@@ -53,6 +57,52 @@ describe("shortening a path", () => {
 	it("leaves a path that is already short alone, with no ellipsis to explain", () => {
 		expect(projectTail("C:\\tank", 2)).toBe("C:\\tank");
 		expect(projectTail("/home/tank", 2)).toBe("/home/tank");
+	});
+});
+
+/**
+ * A save waits a moment, and another tab may open another project meanwhile.
+ * This tab follows it, and what still waited went into that project, over a
+ * graph of the same name (1.0.3 and before).
+ */
+describe("a save that waited while another project was opened", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		api.setProjectRoot(null);
+	});
+
+	it("goes with the project it was made in, for the daemon to refuse", async () => {
+		const sent: { url: string; project: string }[] = [];
+		vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+			const { "X-Roswaal-Project": project } = init.headers as Record<string, string>;
+			sent.push({ url, project });
+			return Response.json({ ok: true });
+		});
+		api.setProjectRoot("/one");
+		const madeIn = api.projectRoot();
+		api.setProjectRoot("/two");
+		await api.writeScript("scripts/Main.nodescript", new Builder().build(), madeIn);
+		await api.writeMap("scripts/Game.nodemap", {} as never, madeIn);
+		await api.writeScript("scripts/Main.nodescript", new Builder().build());
+		expect(sent).toEqual([
+			{ url: "/api/script", project: "/one" },
+			{ url: "/api/map", project: "/one" },
+			{ url: "/api/script", project: "/two" },
+		]);
+	});
+
+	it("is forgotten as the tab follows, before its documents close", () => {
+		const app = readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf8");
+		const follow = app.slice(app.indexOf('stream.addEventListener("project"'));
+		expect(follow.indexOf('saves.drop("")')).toBeGreaterThan(0);
+		expect(follow.indexOf('saves.drop("")')).toBeLessThan(follow.indexOf("store.closeAll()"));
+	});
+
+	it("is said to have come too late, by the graph's name", () => {
+		expect(tooLate(["scripts/ServerScriptService/Main.nodescript"])).toBe(
+			"The last change to Main came too late to be saved: another project had been opened.",
+		);
+		expect(tooLate(["scripts/Main.nodescript", "scripts/Game.nodemap"])).toContain("Main, Game");
 	});
 });
 
