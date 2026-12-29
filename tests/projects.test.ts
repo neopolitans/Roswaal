@@ -91,11 +91,22 @@ describe("a save that waited while another project was opened", () => {
 		]);
 	});
 
-	it("is forgotten as the tab follows, before its documents close", () => {
+	it("is forgotten, and its documents close, whichever way another project opens", () => {
 		const app = readFileSync(new URL("../src/app/App.tsx", import.meta.url), "utf8");
-		const follow = app.slice(app.indexOf('stream.addEventListener("project"'));
-		expect(follow.indexOf('saves.drop("")')).toBeGreaterThan(0);
-		expect(follow.indexOf('saves.drop("")')).toBeLessThan(follow.indexOf("store.closeAll()"));
+		const from = (start: string, end: string) => {
+			const at = app.indexOf(start);
+			return app.slice(at, app.indexOf(end, at));
+		};
+		const close = from("const closeDocuments =", "[saves]");
+		expect(close.indexOf('saves.drop("")')).toBeGreaterThan(0);
+		expect(close).toContain("store.closeAll()");
+		const load = from("const loadProject =", "const switchProject =");
+		const closed = load.indexOf("closeDocuments()");
+		expect(closed).toBeGreaterThan(0);
+		expect(closed).toBeLessThan(load.indexOf("api.setProjectRoot(info.root)"));
+		expect(from('addEventListener("project"', "void loadProject(root)")).toContain(
+			"closeDocuments()",
+		);
 	});
 
 	it("is said to have come too late, by the graph's name", () => {

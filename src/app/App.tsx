@@ -1052,6 +1052,17 @@ export function App() {
 	 * and the panel needs to know the open failed so it can offer to take it
 	 * off rather than closing over a dialog that says only what went wrong.
 	 */
+	/**
+	 * Closes what is open, as its project is not any more, and forgets what
+	 * waited to be written. Answers with the graphs and maps not saved yet.
+	 */
+	const closeDocuments = useCallback((): string[] => {
+		const late = [...store.unsaved(), ...store.unsavedMaps()].map(({ path }) => path);
+		saves.drop("");
+		store.closeAll();
+		return late;
+	}, [saves]);
+
 	const loadProject = useCallback(
 		async (
 			root: string,
@@ -1066,6 +1077,10 @@ export function App() {
 						: init
 							? await api.initProject(root)
 							: await api.openProject(root);
+				// What is still open is of the project before this one, and would be
+				// written into this one.
+				const late = closeDocuments();
+				if (late.length > 0) notify("A change was not saved", tooLate(late));
 				api.setProjectRoot(info.root);
 				setProject(info);
 				/**
@@ -1094,7 +1109,7 @@ export function App() {
 				setBusy(null);
 			}
 		},
-		[],
+		[notify, closeDocuments],
 	);
 
 	/**
@@ -1112,7 +1127,7 @@ export function App() {
 	 * document, which is what changing project does, would take it with it.
 	 */
 	const switchProject = useCallback(
-		async (root: string, quiet = false): Promise<boolean> => {
+		async (root: string, quiet = false, init = false): Promise<boolean> => {
 			if (!(await settlePlace())) return false;
 			try {
 				await saves.flushAll();
@@ -1133,7 +1148,7 @@ export function App() {
 			}
 
 			store.closeAll();
-			return loadProject(root, false, quiet);
+			return loadProject(root, init, quiet);
 		},
 		[loadProject, notify, saves, settlePlace],
 	);
@@ -1184,8 +1199,7 @@ export function App() {
 				confirmLabel: "Initialise",
 			});
 			if (yes !== true) return;
-			store.closeAll();
-			opened = await loadProject(chosen, true);
+			opened = await switchProject(chosen, false, true);
 		} else {
 			opened = await switchProject(chosen);
 		}
@@ -1434,10 +1448,7 @@ export function App() {
 			// The tab that asked for the switch has already followed it.
 			if (!root || root === open || root === followed) return;
 			followed = root;
-			const late = [...store.unsaved(), ...store.unsavedMaps()].map(({ path }) => path);
-			// What still waits to be written is the other project's: see `api.ts`'s `madeIn`.
-			saves.drop("");
-			store.closeAll();
+			const late = closeDocuments();
 			notify(
 				"Following the daemon to another project",
 				`The daemon is now serving ${root}. Anything open here belonged to ${open}, ` +
@@ -1448,7 +1459,7 @@ export function App() {
 		});
 
 		return () => stream.close();
-	}, [project?.root, notify, loadProject, saves, warnUnformatted, noteOutcomes]);
+	}, [project?.root, notify, loadProject, closeDocuments, warnUnformatted, noteOutcomes]);
 
 	const refreshTree = useCallback(async () => {
 		const { tree, place } = await api.tree();

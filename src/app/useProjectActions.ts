@@ -633,6 +633,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 	 */
 	const openFolder = useCallback(async () => {
 		try {
+			await saves.flushAll();
 			const picked = await openDirectory();
 			// Cancelling the picker is an answer. Nothing to report.
 			if (!picked) return;
@@ -667,7 +668,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 		} catch (err) {
 			notify("That folder could not be opened", errorMessage(err));
 		}
-	}, [ask, loadProject, notify, importRojo]);
+	}, [ask, loadProject, notify, importRojo, saves]);
 
 	/**
 	 * A project from a zip, in place of the one this browser holds.
@@ -680,6 +681,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 	const importZip = useCallback(
 		async (file: File) => {
 			try {
+				await saves.flushAll();
 				const preview = await readZip(file);
 				const ok = await ask({
 					kind: "confirm",
@@ -726,7 +728,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				notify("That zip could not be opened", errorMessage(err));
 			}
 		},
-		[ask, loadProject, notify, importRojo],
+		[ask, loadProject, notify, importRojo, saves],
 	);
 
 	/**
@@ -739,6 +741,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 	const importPlace = useCallback(
 		async (file: File) => {
 			try {
+				await saves.flushAll();
 				const preview = await readPlace(file);
 				const merged = preview.placeOnlyDistinct < preview.placeOnly;
 				const fields: FormField[] = [
@@ -795,7 +798,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				notify("That place could not be opened", errorMessage(err));
 			}
 		},
-		[ask, loadProject, notify],
+		[ask, loadProject, notify, saves],
 	);
 
 	/**
@@ -868,6 +871,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			if (!inBrowser) {
 				const folder = String(chosen.folder ?? "").trim();
 				if (folder === "") throw new Error("Name the folder the project goes in.");
+				await saves.flushAll();
 				if (await loadProject(folder, { target, place })) setIntroOpen(false);
 				return;
 			}
@@ -875,6 +879,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 			const name = String(chosen.name ?? "").trim();
 			const problem = where === "browser" ? projectNameProblem(name) : null;
 			if (problem) throw new Error(problem);
+			await saves.flushAll();
 			const made = await makeProject({ name, target, place, where });
 			if (!made) return;
 			await loadProject(made.root);
@@ -882,7 +887,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 		} catch (err) {
 			notify("The project could not be made", errorMessage(err));
 		}
-	}, [ask, loadProject, notify, setIntroOpen]);
+	}, [ask, loadProject, notify, setIntroOpen, saves]);
 
 	/**
 	 * The folder from last time, reopened.
@@ -901,6 +906,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 	const reopenFolder = useCallback(
 		async (folder: RememberedFolder): Promise<boolean> => {
 			try {
+				await saves.flushAll();
 				const opened = await folder.open();
 				// Refusing the permission prompt is an answer, not a failure.
 				if (!opened) return false;
@@ -911,7 +917,7 @@ export function useProjectActions(context: ProjectActionsContext) {
 				return false;
 			}
 		},
-		[loadProject, notify],
+		[loadProject, notify, saves],
 	);
 
 	const resetProject = useCallback(async () => {
